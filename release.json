@@ -1,0 +1,13 @@
+{
+  "release": "tanghe-20261123-62aa1246",
+  "version": "2026.11.23",
+  "data_bytes": 64496136,
+  "data_sha256": "90fff12f277d5f30c6aa2757718d266b6cda447f5317458a5e6bc35636486c2b",
+  "parts": [
+    "Build/tanghe-20261123-62aa1246.data.unityweb.part00",
+    "Build/tanghe-20261123-62aa1246.data.unityweb.part01",
+    "Build/tanghe-20261123-62aa1246.data.unityweb.part02",
+    "Build/tanghe-20261123-62aa1246.data.unityweb.part03"
+  ],
+  "video": "StreamingAssets/TangheOpening.mp4"
+}
