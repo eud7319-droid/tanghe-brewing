@@ -64,14 +64,20 @@
 <script>
 (() => {
   const dataUrl = new URL("Build/tanghe-20261203-d29a76f5.data.unityweb", document.baseURI);
-  const assets = {[dataUrl.href]: {"size": 48351587, "parts": ["Build/tanghe-20261203-d29a76f5.data.unityweb.part00", "Build/tanghe-20261203-d29a76f5.data.unityweb.part01", "Build/tanghe-20261203-d29a76f5.data.unityweb.part02"]}};
-  const mobileParts = [{"offset": 0, "size": 2097152}, {"offset": 2097152, "size": 2097152}, {"offset": 4194304, "size": 2097152}, {"offset": 6291456, "size": 2097152}, {"offset": 8388608, "size": 2097152}, {"offset": 10485760, "size": 2097152}, {"offset": 12582912, "size": 2097152}, {"offset": 14680064, "size": 2097152}, {"offset": 16777216, "size": 2097152}, {"offset": 18874368, "size": 2097152}, {"offset": 20971520, "size": 2097152}, {"offset": 23068672, "size": 2097152}, {"offset": 25165824, "size": 2097152}, {"offset": 27262976, "size": 2097152}, {"offset": 29360128, "size": 2097152}, {"offset": 31457280, "size": 2097152}, {"offset": 33554432, "size": 2097152}, {"offset": 35651584, "size": 2097152}, {"offset": 37748736, "size": 2097152}, {"offset": 39845888, "size": 2097152}, {"offset": 41943040, "size": 2097152}, {"offset": 44040192, "size": 2097152}, {"offset": 46137344, "size": 2097152}, {"offset": 48234496, "size": 117091}];
-  const mobileFile = "Build/tanghe-20261203-d29a76f5.mobile.data.unityweb";
+  const gameSize = 48351587;
+  const chunkSize = 2 * 1024 * 1024;
+  const gameParts = Array.from({length: Math.ceil(gameSize / chunkSize)}, (_, index) => {
+    const offset = index * chunkSize;
+    return {offset, size: Math.min(chunkSize, gameSize - offset)};
+  });
+  const gameFile = "Build/tanghe-20261203-d29a76f5.mobile.data.unityweb";
+  const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const concurrentParts = isMobile ? 3 : 5;
   const fetchAsset = window.fetch.bind(window);
   const status = document.querySelector('#game-loading-status');
   const bar = document.querySelector('#unity-progress-bar-full');
   const volumes = [];
-  const tasks = new Map();
 
   function showProgress(total) {
     const received = volumes.reduce((sum, bytes) => sum + bytes, 0);
@@ -81,39 +87,7 @@
         (total / 1048576).toFixed(1) + ' MB';
   }
 
-  async function downloadPart(part, index, total) {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const abort = new AbortController();
-      let idle;
-      const resetTimeout = () => {
-        clearTimeout(idle);
-        idle = setTimeout(() => abort.abort(), 25000);
-      };
-      volumes[index] = 0;
-      try {
-        resetTimeout();
-        const response = await fetchAsset(part, { signal: abort.signal });
-        if (!response.ok || !response.body) throw new Error('HTTP ' + response.status);
-        const reader = response.body.getReader();
-        const chunks = [];
-        while (true) {
-          const next = await reader.read();
-          if (next.done) return chunks;
-          resetTimeout();
-          chunks.push(next.value);
-          volumes[index] += next.value.byteLength;
-          showProgress(total);
-        }
-      } catch (error) {
-        if (attempt) throw error;
-      } finally {
-        clearTimeout(idle);
-      }
-    }
-  }
-
-
-  function mobileStream(entry) {
+  function gameStream() {
     const pending = new Map();
     let index = 0;
     let queued = 0;
@@ -137,13 +111,13 @@
         volumes[partIndex] = 0;
         try {
           resetTimeout();
-          const url = attempt ? mobileFile + '?retry=' + attempt : mobileFile;
+          const url = attempt ? gameFile + '?retry=' + attempt : gameFile;
           const range = part.offset + '-' + (part.offset + part.size - 1);
           const response = await fetchAsset(url, {
             signal: request.signal, headers: {Range:'bytes=' + range}
           });
           if (response.status !== 206 || !response.body ||
-              response.headers.get('Content-Range') !== 'bytes ' + range + '/' + entry.size)
+              response.headers.get('Content-Range') !== 'bytes ' + range + '/' + gameSize)
             throw new Error('Invalid range response (' + response.status + ')');
           const reader = response.body.getReader();
           while (true) {
@@ -153,7 +127,7 @@
             bytes.set(next.value, received);
             received += next.value.byteLength;
             volumes[partIndex] = received;
-            showProgress(entry.size);
+            showProgress(gameSize);
           }
           if (received !== part.size) throw new Error('Incomplete part ' + partIndex);
           return {bytes};
@@ -167,15 +141,15 @@
     }
 
     function prefetch() {
-      while (!stopped && queued < mobileParts.length && queued - index < 3) {
+      while (!stopped && queued < gameParts.length && queued - index < concurrentParts) {
         const partIndex = queued++;
-        pending.set(partIndex, fetchPart(mobileParts[partIndex], partIndex).catch(error => ({error})));
+        pending.set(partIndex, fetchPart(gameParts[partIndex], partIndex).catch(error => ({error})));
       }
     }
 
     return new ReadableStream({
       async pull(controller) {
-        if (stopped || index === mobileParts.length) { controller.close(); return; }
+        if (stopped || index === gameParts.length) { controller.close(); return; }
         prefetch();
         const result = await pending.get(index);
         if (stopped) return;
@@ -188,23 +162,13 @@
     });
   }
 
-  window.fetch = async (request, options) => {
+  window.fetch = (request, options) => {
     const url = new URL(typeof request === 'string' ? request : (request.url || request), document.baseURI);
-    const entry = assets[url.href];
-    if (!entry) return fetchAsset(request, options);
-    if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
-        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) {
-      return new Response(mobileStream(entry), {headers: {
-        'Content-Type':'application/octet-stream', 'Content-Length':String(entry.size)
-      }});
-    }
-    if (!tasks.has(url.href)) {
-      const parts = entry.parts.map((part, index) => downloadPart(part, index, entry.size));
-      tasks.set(url.href, Promise.all(parts).then(results => new Blob(results.flat())));
-    }
-    const data = await tasks.get(url.href).finally(() => tasks.delete(url.href));
-    if (data.size !== entry.size) throw new Error('游戏资源下载不完整');
-    return new Response(data, {headers: {'Content-Type':'application/octet-stream','Content-Length':String(entry.size)}});
+    if (url.href !== dataUrl.href) return fetchAsset(request, options);
+    volumes.length = 0;
+    return Promise.resolve(new Response(gameStream(), {
+      headers: {'Content-Type':'application/octet-stream','Content-Length':String(gameSize)}
+    }));
   };
 })();
 </script>
