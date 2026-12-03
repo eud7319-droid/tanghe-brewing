@@ -1,12 +1,12 @@
 {
-  "release": "tanghe-20261203-8733af87",
+  "release": "tanghe-20261203-d29a76f5",
   "version": "2026.12.03",
-  "data_bytes": 58774990,
-  "data_sha256": "967526549968ef3e8bf942674a98b038e9cfd5c41a62e886c1b00d222d80c0aa",
+  "data_bytes": 48351587,
+  "data_sha256": "bc82bb2f8db5c752941937159695fa3b929cf1f8b17f56ede28a6c0aa3500481",
   "parts": [
-    "Build/tanghe-20261203-8733af87.data.unityweb.part00",
-    "Build/tanghe-20261203-8733af87.data.unityweb.part01",
-    "Build/tanghe-20261203-8733af87.data.unityweb.part02"
+    "Build/tanghe-20261203-d29a76f5.data.unityweb.part00",
+    "Build/tanghe-20261203-d29a76f5.data.unityweb.part01",
+    "Build/tanghe-20261203-d29a76f5.data.unityweb.part02"
   ],
   "video": "StreamingAssets/TangheOpening.mp4"
 }
