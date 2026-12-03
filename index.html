@@ -65,6 +65,8 @@
 (() => {
   const dataUrl = new URL("Build/tanghe-20261203-d29a76f5.data.unityweb", document.baseURI);
   const assets = {[dataUrl.href]: {"size": 48351587, "parts": ["Build/tanghe-20261203-d29a76f5.data.unityweb.part00", "Build/tanghe-20261203-d29a76f5.data.unityweb.part01", "Build/tanghe-20261203-d29a76f5.data.unityweb.part02"]}};
+  const mobileParts = [{"offset": 0, "size": 2097152}, {"offset": 2097152, "size": 2097152}, {"offset": 4194304, "size": 2097152}, {"offset": 6291456, "size": 2097152}, {"offset": 8388608, "size": 2097152}, {"offset": 10485760, "size": 2097152}, {"offset": 12582912, "size": 2097152}, {"offset": 14680064, "size": 2097152}, {"offset": 16777216, "size": 2097152}, {"offset": 18874368, "size": 2097152}, {"offset": 20971520, "size": 2097152}, {"offset": 23068672, "size": 2097152}, {"offset": 25165824, "size": 2097152}, {"offset": 27262976, "size": 2097152}, {"offset": 29360128, "size": 2097152}, {"offset": 31457280, "size": 2097152}, {"offset": 33554432, "size": 2097152}, {"offset": 35651584, "size": 2097152}, {"offset": 37748736, "size": 2097152}, {"offset": 39845888, "size": 2097152}, {"offset": 41943040, "size": 2097152}, {"offset": 44040192, "size": 2097152}, {"offset": 46137344, "size": 2097152}, {"offset": 48234496, "size": 117091}];
+  const mobileFile = "Build/tanghe-20261203-d29a76f5.mobile.data.unityweb";
   const fetchAsset = window.fetch.bind(window);
   const status = document.querySelector('#game-loading-status');
   const bar = document.querySelector('#unity-progress-bar-full');
@@ -110,10 +112,92 @@
     }
   }
 
+
+  function mobileStream(entry) {
+    const pending = new Map();
+    let index = 0;
+    let queued = 0;
+    let stopped = false;
+    const abort = new AbortController();
+    const cancel = () => { stopped = true; abort.abort(); };
+
+    async function fetchPart(part, partIndex) {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (abort.signal.aborted) throw new Error('Download cancelled');
+        const request = new AbortController();
+        const stop = () => request.abort();
+        abort.signal.addEventListener('abort', stop, { once: true });
+        let idle;
+        const resetTimeout = () => {
+          clearTimeout(idle);
+          idle = setTimeout(stop, 15000);
+        };
+        const bytes = new Uint8Array(part.size);
+        let received = 0;
+        volumes[partIndex] = 0;
+        try {
+          resetTimeout();
+          const url = attempt ? mobileFile + '?retry=' + attempt : mobileFile;
+          const range = part.offset + '-' + (part.offset + part.size - 1);
+          const response = await fetchAsset(url, {
+            signal: request.signal, headers: {Range:'bytes=' + range}
+          });
+          if (response.status !== 206 || !response.body ||
+              response.headers.get('Content-Range') !== 'bytes ' + range + '/' + entry.size)
+            throw new Error('Invalid range response (' + response.status + ')');
+          const reader = response.body.getReader();
+          while (true) {
+            const next = await reader.read();
+            if (next.done) break;
+            resetTimeout();
+            bytes.set(next.value, received);
+            received += next.value.byteLength;
+            volumes[partIndex] = received;
+            showProgress(entry.size);
+          }
+          if (received !== part.size) throw new Error('Incomplete part ' + partIndex);
+          return {bytes};
+        } catch (error) {
+          if (attempt === 2 || abort.signal.aborted) throw error;
+        } finally {
+          clearTimeout(idle);
+          abort.signal.removeEventListener('abort', stop);
+        }
+      }
+    }
+
+    function prefetch() {
+      while (!stopped && queued < mobileParts.length && queued - index < 3) {
+        const partIndex = queued++;
+        pending.set(partIndex, fetchPart(mobileParts[partIndex], partIndex).catch(error => ({error})));
+      }
+    }
+
+    return new ReadableStream({
+      async pull(controller) {
+        if (stopped || index === mobileParts.length) { controller.close(); return; }
+        prefetch();
+        const result = await pending.get(index);
+        if (stopped) return;
+        pending.delete(index++);
+        if (result.error) { cancel(); controller.error(result.error); return; }
+        controller.enqueue(result.bytes);
+        prefetch();
+      },
+      cancel
+    });
+  }
+
   window.fetch = async (request, options) => {
     const url = new URL(typeof request === 'string' ? request : (request.url || request), document.baseURI);
     const entry = assets[url.href];
     if (!entry) return fetchAsset(request, options);
+    if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
+        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) {
+      return new Response(mobileStream(entry), {headers: {
+        'Content-Type':'application/octet-stream', 'Content-Length':String(entry.size)
+      }});
+    }
     if (!tasks.has(url.href)) {
       const parts = entry.parts.map((part, index) => downloadPart(part, index, entry.size));
       tasks.set(url.href, Promise.all(parts).then(results => new Blob(results.flat())));
@@ -236,7 +320,6 @@
         // To lower canvas resolution on mobile devices to gain some
         // performance, uncomment the following line:
         config.devicePixelRatio = 1;
-        config.dataUrl = buildUrl + "/tanghe-20261203-d29a76f5.mobile.data.unityweb";
         document.querySelector("#game-loading-status").textContent = "正在加载游戏资源…";
 
 
@@ -267,11 +350,6 @@
       script.onerror = showLoadError;
       script.onload = () => {
         createUnityInstance(canvas, config, (progress) => {
-          if (mobileBrowser && progress < .95) {
-            const percent = Math.floor(progress * 100);
-            document.querySelector("#game-loading-status").textContent = "正在加载游戏 " + percent + "%";
-            document.querySelector("#unity-progress-bar-full").style.width = percent + "%";
-          }
           if (progress >= .95) document.querySelector("#unity-progress-bar-full").style.width = 98 + "%";
               }).then((unityInstance) => { document.documentElement.dataset.gameReady = "true";
                 document.querySelector("#unity-loading-bar").style.display = "none";
