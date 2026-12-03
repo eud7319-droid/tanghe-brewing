@@ -125,6 +125,8 @@
 })();
 </script>
     <script>
+      const mobileBrowser = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
+        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
       var canvas = document.querySelector("#unity-canvas");
       const gameContainer = document.querySelector("#unity-container");
       const portrait = matchMedia("(orientation:portrait)");
@@ -226,14 +228,16 @@
       // JS_FileSystem_Sync() behavior, but in future Unity version, this will be
       // expected to change.
 
-      if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
+      if (mobileBrowser) {
         // Mobile device style: fill the whole browser client area with the game canvas:
         document.querySelector("#unity-container").className = "unity-mobile";
         canvas.className = "unity-mobile";
 
         // To lower canvas resolution on mobile devices to gain some
         // performance, uncomment the following line:
-        config.devicePixelRatio = Math.min(window.devicePixelRatio || 1, 1.4);
+        config.devicePixelRatio = 1;
+        config.dataUrl = buildUrl + "/tanghe-20261203-d29a76f5.mobile.data.unityweb";
+        document.querySelector("#game-loading-status").textContent = "正在加载游戏资源…";
 
 
       } else {
@@ -249,13 +253,25 @@
 
       const retry = document.querySelector('#game-retry');
       retry.onclick = () => location.reload();
-      const showLoadError = () => {
-        document.querySelector('#game-loading-status').textContent = '游戏加载中断，请检查网络后重试。';
+      const showLoadError = (error) => {
+        const message = String(error || '');
+        let hint = '游戏加载中断，请检查网络后重试。';
+        if (/WebGL|graphics API|context lost/i.test(message))
+          hint = '当前浏览器未能启动 WebGL 2。请用手机系统浏览器打开此链接。';
+        if (/out of memory|memory access|allocat/i.test(message))
+          hint = '手机内存不足。请关闭其他标签页后重试。';
+        console.error('Tanghe startup failed:', error);
+        document.querySelector('#game-loading-status').textContent = hint;
         retry.hidden = false;
       };
       script.onerror = showLoadError;
       script.onload = () => {
         createUnityInstance(canvas, config, (progress) => {
+          if (mobileBrowser && progress < .95) {
+            const percent = Math.floor(progress * 100);
+            document.querySelector("#game-loading-status").textContent = "正在加载游戏 " + percent + "%";
+            document.querySelector("#unity-progress-bar-full").style.width = percent + "%";
+          }
           if (progress >= .95) document.querySelector("#unity-progress-bar-full").style.width = 98 + "%";
               }).then((unityInstance) => { document.documentElement.dataset.gameReady = "true";
                 document.querySelector("#unity-loading-bar").style.display = "none";
